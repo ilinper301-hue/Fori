@@ -1303,8 +1303,8 @@ async function vista(b,url){
   await touch('touchStart',[[1,500,400]]);await touch('touchStart',[[1,500,400],[2,700,400]]);
   for(let i=1;i<=6;i++){await touch('touchMove',[[1,500-i*17,400],[2,700+i*17,400]]);await t.waitForTimeout(20)}
   await touch('touchEnd',[[2,802,400]]);await touch('touchEnd',[]);await t.waitForTimeout(150);
-  let r=await ts();ok(r.n===0&&Math.abs(r.z-2.02)<.05,`dos dedos a la vez con el lápiz acercan (${Math.round(r.z*100)}%) sin dibujar`);
-  await t.click('#viewCtl .vc-z');
+  let r=await ts();ok(r.n>=1&&!r.cam,'sin la Mano, dos dedos a la vez dibujan y no mueven la vista');
+  await t.evaluate(()=>__fori.pages[__fori.cur].strokes.length=0);
   await touch('touchStart',[[1,400,300]]);await t.waitForTimeout(60);await touch('touchMove',[[1,500,300]]);await touch('touchMove',[[1,600,300]]);
   await touch('touchStart',[[1,600,300],[2,900,500]]);await touch('touchMove',[[1,650,300],[2,1000,500]]);
   await touch('touchEnd',[[1,650,300]]);await touch('touchEnd',[]);await t.waitForTimeout(150);
@@ -1312,6 +1312,20 @@ async function vista(b,url){
   await t.tap('#viewCtl .vc-pan');
   await touch('touchStart',[[1,600,500]]);for(let i=1;i<=5;i++){await touch('touchMove',[[1,600,500-i*40]]);await t.waitForTimeout(20)}await touch('touchEnd',[]);await t.waitForTimeout(150);
   r=await ts();ok(r.n===2&&r.cam&&Math.abs(r.cam.y-200)<1,'con la Mano, un dedo mueve la pizarra');
+  await t.click('#viewCtl .vc-z');
+  await touch('touchStart',[[1,500,400]]);await touch('touchStart',[[1,500,400],[2,700,400]]);
+  for(let i=1;i<=6;i++){await touch('touchMove',[[1,500-i*17,400],[2,700+i*17,400]]);await t.waitForTimeout(20)}
+  await touch('touchEnd',[[2,802,400]]);await touch('touchEnd',[]);await t.waitForTimeout(150);
+  r=await ts();ok(r.n===2&&Math.abs(r.z-2.02)<.05,`con la Mano, dos dedos acercan (${Math.round(r.z*100)}%) sin dibujar`);
+  // tres dedos juntos sin la Mano: borran (05e-borrar-puno.js) y no mueven la vista
+  await t.click('#viewCtl .vc-z');await t.tap('#viewCtl .vc-pan');
+  await t.evaluate(()=>{const g=__fori.pages[__fori.cur];g.strokes.length=0});
+  await touch('touchStart',[[1,300,600]]);for(let i=1;i<=8;i++)await touch('touchMove',[[1,300+i*60,600]]);await touch('touchEnd',[]);await t.waitForTimeout(100);
+  const n0=(await ts()).n;
+  await touch('touchStart',[[1,560,560]]);await touch('touchStart',[[1,560,560],[2,600,560]]);await touch('touchStart',[[1,560,560],[2,600,560],[3,580,600]]);
+  for(let i=1;i<=6;i++){await touch('touchMove',[[1,560,560+i*15],[2,600,560+i*15],[3,580,600+i*15]]);await t.waitForTimeout(20)}
+  await touch('touchEnd',[]);await t.waitForTimeout(200);
+  r=await ts();ok(!r.cam&&n0===1,'sin la Mano, tres dedos juntos no mueven la vista'+(r.cam?' (se movió)':''));
   ok(!e2.length,'sin errores con los dedos'+(e2.length?': '+e2.join(' | '):''));
   await tc.close();
   // 10. En el modo capa y en el modo Libre no salen los botones; en el móvil caben dentro de la pizarra
