@@ -44,15 +44,15 @@ function loadPdfJs(){
     sc.onerror=()=>rej(new Error('red'));document.head.append(sc);
   });
 }
-async function importPDF(file){
-  commitEditor();
+// Convierte un PDF (File o Blob) en páginas de Fori con la ficha de fondo. Lanza Error('red') si no se puede cargar pdf.js
+// y Error('pdf') si el archivo no se puede leer. confirmar(n): false para no añadir las n páginas.
+async function pdfToPages(file,confirmar){
   let lib;
-  try{lib=await loadPdfJs()}catch{toast('Para abrir un PDF la primera vez hace falta conexión a internet');return}
+  try{lib=await loadPdfJs()}catch{throw new Error('red')}
   try{
-    toast('Abriendo el PDF…');
     const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
     const n=doc.numPages;
-    if(n>30&&!confirm(`El PDF tiene ${n} páginas. ¿Añadirlas todas a la pizarra?`))return;
+    if(confirmar&&!confirmar(n))return null;
     const W=stage.clientWidth,H=stage.clientHeight,list=[];
     for(let i=1;i<=n;i++){
       const page=await doc.getPage(i),vp1=page.getViewport({scale:1});
@@ -62,11 +62,21 @@ async function importPDF(file){
       const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
       await page.render({canvasContext:x,viewport:vp}).promise;
       const pg=newPage('plain');pg.img=c.toDataURL('image/jpeg',.85);list.push(pg);
-      toast(`Preparando página ${i} de ${n}…`);
+      c.width=c.height=0;
+      if(n>1)toast(`Preparando página ${i} de ${n}…`);
     }
-    const at=cur+1;pages.splice(at,0,...list);gotoPage(at);persist();
+    return list;
+  }catch(e){throw new Error('pdf')}
+}
+async function importPDF(file){
+  commitEditor();
+  try{
+    toast('Abriendo el PDF…');
+    const list=await pdfToPages(file,n=>n<=30||confirm(`El PDF tiene ${n} páginas. ¿Añadirlas todas a la pizarra?`));
+    if(!list)return;
+    const n=list.length,at=cur+1;pages.splice(at,0,...list);gotoPage(at);list.forEach(p=>persist(p));
     toast(n===1?'Ficha añadida como página nueva':`${n} páginas añadidas a la pizarra`);
-  }catch(e){toast('No se pudo leer el PDF')}
+  }catch(e){toast(e.message==='red'?'Para abrir un PDF la primera vez hace falta conexión a internet':'No se pudo leer el PDF')}
 }
 function insertFiles(files,at){
   for(const f of files){
