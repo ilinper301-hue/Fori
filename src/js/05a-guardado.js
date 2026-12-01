@@ -2,7 +2,7 @@
 /* IndexedDB 'fori' → almacén 'kv':
    'board2'      -> índice {f:2,cur,ids:[…],w,n,old}
                     (w,n: qué ventana lo escribió y en qué guardado; old: desde cuándo se conserva la copia antigua)
-   'page:<id>'   -> una página {strokes,bg,img,size,v,ch} (ch: ficha de Charta con su paso de solución, ver 05f-charta.js)
+   'page:<id>'   -> una página {strokes,bg,img,size,v,cam?,ch} (cam: vista movida o acercada, ver 05j-vista.js) (ch: ficha de Charta con su paso de solución, ver 05f-charta.js)
    'img:<clave>' -> una imagen (Blob). En la página queda solo la referencia 'img:<clave>';
                     'ch:' en img significa «la ficha de Charta de esta página» (se vuelve a generar a partir de ch)
    'board'       -> formato anterior: toda la pizarra en un único registro, con las imágenes en base64 dentro.
@@ -70,7 +70,7 @@ function bdRef(u,st,full,refs){
 function bdPage(p,st,full){
   const refs=new Set(),r=u=>bdRef(u,st,full,refs);
   const rec={strokes:p.strokes.map(s=>s&&s.type==='img'?{...s,src:r(s.src)}:s),bg:p.bg,...bgoF(p.bgo),
-    img:p.ch&&p.img&&p.img===chImg(p.ch)?'ch:':r(p.img||null),size:p.size||null,v:p.v||null,ch:p.ch||null};
+    img:p.ch&&p.img&&p.img===chImg(p.ch)?'ch:':r(p.img||null),size:p.size||null,v:p.v||null,...(camOk(p.cam)?{cam:{z:p.cam.z,x:p.cam.x,y:p.cam.y}}:{}),ch:p.ch||null};
   st.put(rec,'page:'+p.id);BD.refs.set(p.id,refs);
 }
 function bdIndex(ids){
@@ -160,7 +160,7 @@ async function loadBoard(){
       };
       const ch=chClean(r.ch);
       const strokes=r.strokes.map(s=>s&&s.type==='img'?{...s,src:u(s.src)}:s).filter(s=>s&&(s.type!=='img'||typeof s.src==='string'));
-      ps.push({id,strokes,bg:r.bg,...bgoF(r.bgo),img:r.img==='ch:'?(ch?chImg(ch):null):u(r.img),size:r.size,v:r.v,ch});
+      ps.push({id,strokes,bg:r.bg,...bgoF(r.bgo),img:r.img==='ch:'?(ch?chImg(ch):null):u(r.img),size:r.size,v:r.v,cam:r.cam,ch});
       BD.pg.add(id);BD.refs.set(id,refs);
     });
     BD.seen=bdStamp(o.idx);
@@ -176,7 +176,7 @@ async function loadBoard(){
   }
   if(d){
     // v: vista con la que se guardaron los trazos (las copias antiguas no la traen: sus trazos valen para p.size tal cual)
-    pages=d.pages.map(p=>({...(p.id?{id:p.id}:{}),strokes:p.strokes||[],bg:p.bg||'plain',...bgoF(p.bgo),img:p.img||null,size:p.size||null,v:viewOk(p.v)?{k:p.v.k,ox:p.v.ox,oy:p.v.oy}:null,ch:chClean(p.ch),undo:[],redo:[]}));
+    pages=d.pages.map(p=>({...(p.id?{id:p.id}:{}),strokes:p.strokes||[],bg:p.bg||'plain',...bgoF(p.bgo),img:p.img||null,size:p.size||null,v:viewOk(p.v)?{k:p.v.k,ox:p.v.ox,oy:p.v.oy}:null,cam:camClean(p.cam),ch:chClean(p.ch),undo:[],redo:[]}));
     cur=clamp(d.cur|0,0,pages.length-1);
   }
   BD.dirty.clear();BD.ready=true;

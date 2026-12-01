@@ -820,6 +820,17 @@ body[data-lay=p] #top .sp{flex:1 1 0;min-width:0}
 .rl-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:5cqw;font-weight:700;color:var(--muted);text-align:center;padding:20%}
 .rl-opts{display:flex;gap:6px 28px;flex-wrap:wrap;justify-content:center}
 @media (prefers-reduced-motion:reduce){.rl-res{transition:none}}
+/* mover la pizarra y acercar o alejar (05j-vista.js): botones abajo a la izquierda de la pizarra */
+#viewCtl{position:absolute;left:12px;bottom:12px;z-index:4;display:flex;align-items:center;gap:4px;padding:5px;background:var(--panel);border:2px solid var(--line);border-radius:18px;box-shadow:0 4px 16px rgba(0,0,0,.18);opacity:.78;zoom:var(--ui);touch-action:none}
+#viewCtl:hover,#viewCtl.moved,#viewCtl:has(.on){opacity:1}
+#viewCtl button{width:46px;height:46px;border-radius:13px;border:3px solid transparent;background:var(--chrome);color:var(--ink);font-size:22px;display:grid;place-items:center;padding:0;flex:none}
+#viewCtl button.on{border-color:var(--accent);background:rgba(39,193,176,.16);color:var(--teal)}
+#viewCtl button:disabled{opacity:.35}
+#viewCtl .vc-z{width:auto;min-width:64px;padding:0 8px;font:700 16px var(--font);font-variant-numeric:tabular-nums}
+#viewCtl.moved .vc-z{background:var(--accent);color:#fff}
+body[data-lay=p] #viewCtl button,body[data-lay=c] #viewCtl button{width:40px;height:40px;font-size:20px}
+body[data-lay=p] #viewCtl .vc-z,body[data-lay=c] #viewCtl .vc-z{min-width:56px;font-size:14px}
+body.v-clean #viewCtl,html.capa #viewCtl{display:none}
 </style>
 </head>
 <body>
@@ -1528,6 +1539,7 @@ function commitEditor(){
 /* --- Entrada táctil / lápiz / ratón sobre el lienzo --- */
 let pensDown=0;
 dr.addEventListener('pointerdown',e=>{
+  if(viewDown(e))return; // Mano, botón central o dos dedos a la vez: mover o acercar la vista (05j-vista.js)
   if(e.pointerType==='mouse'&&e.button!==0)return;
   if(e.pointerType==='touch'&&pensDown)return; // rechazo de palma: con un lápiz apoyado se ignora el dedo
   closePop();
@@ -1661,17 +1673,17 @@ function remapPage(p,ov,nv){
 function fitPage(p){
   const W=stage.clientWidth,H=stage.clientHeight;if(!W||!H)return;
   if(!p.size||!(p.size.w>0)||!(p.size.h>0)){p.size={w:W,h:H};p.v=viewId()}
-  const ov=viewOk(p.v)?p.v:viewId(),nv=viewFor(p.size);
+  const ov=viewOk(p.v)?p.v:viewId(),nv=camView(p.size,p.cam); // con la vista movida o acercada (p.cam), esa; si no, la página entera
   if(Math.abs(nv.k-ov.k)>1e-9||Math.abs(nv.ox-ov.ox)>1e-6||Math.abs(nv.oy-ov.oy)>1e-6){remapPage(p,ov,nv);persist(p)}
   p.v=nv;
   // una página sin nada dibujado toma el tamaño de la pizarra en la que está (no se mueve nada); salvo con una plantilla, que se encaja en el tamaño que tenía al elegirla
-  if(!p.strokes.length&&!(editor&&p===P())&&fondoOf(p.bg).group!=='plantilla'){p.size={w:W,h:H};p.v=viewId()}
+  if(!p.strokes.length&&!(editor&&p===P())&&fondoOf(p.bg).group!=='plantilla'){p.size={w:W,h:H};p.v=camView(p.size,p.cam)}
 }
 function showPage(){fitPage(P());setSel(null);active.clear();drawBg();redraw();drawLive();updatePageUI()}
 function gotoPage(i){commitEditor();cur=clamp(i,0,pages.length-1);showPage();persist(null)}
 function addPage(copy){
   commitEditor();
-  const p=copy?{...newPage(P().bg,P().bgo),strokes:structuredClone(P().strokes),img:P().img,size:P().size?{...P().size}:null,v:P().v?{...P().v}:null,ch:P().ch?{...P().ch}:null}:newPage(P().bg,P().bgo);
+  const p=copy?{...newPage(P().bg,P().bgo),strokes:structuredClone(P().strokes),img:P().img,size:P().size?{...P().size}:null,v:P().v?{...P().v}:null,cam:P().cam?{...P().cam}:null,ch:P().ch?{...P().ch}:null}:newPage(P().bg,P().bgo);
   pages.splice(cur+1,0,p);gotoPage(cur+1);
 }
 function deletePage(){deletePageAt(cur)}
@@ -1710,7 +1722,9 @@ const loadImg=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerr
 async function renderPage(p,scale=2){
   const w=stage.clientWidth,hh=stage.clientHeight,dark=document.documentElement.dataset.theme==='dark';
   const fija=p.strokes.length||fondoOf(p.bg).group==='plantilla'; // con plantilla, la página conserva su tamaño aunque esté vacía
-  const L=p.size&&fija?p.size:{w,h:hh},cv=viewOk(p.v)&&fija?p.v:viewId(),tv=viewFor(L);
+  const L=p.size&&fija?p.size:{w,h:hh},cv=viewOk(p.v)&&fija?p.v:viewId();
+  // la página entera; si se escribió fuera de ella (moviendo la vista, 05j-vista.js), también eso
+  const B=fija?pageBox(p,cv,L):{x:0,y:0,w:L.w,h:L.h},tv=viewFor(B);tv.ox-=tv.k*B.x;tv.oy-=tv.k*B.y;
   const r=tv.k/cv.k,dx=tv.ox-cv.ox*r,dy=tv.oy-cv.oy*r; // de las coordenadas de la página a las de esta pizarra
   const c=document.createElement('canvas');c.width=w*scale;c.height=hh*scale;
   const x=c.getContext('2d');x.scale(scale,scale);
@@ -1748,7 +1762,7 @@ async function setBgImage(file){
 /* IndexedDB 'fori' → almacén 'kv':
    'board2'      -> índice {f:2,cur,ids:[…],w,n,old}
                     (w,n: qué ventana lo escribió y en qué guardado; old: desde cuándo se conserva la copia antigua)
-   'page:<id>'   -> una página {strokes,bg,img,size,v,ch} (ch: ficha de Charta con su paso de solución, ver 05f-charta.js)
+   'page:<id>'   -> una página {strokes,bg,img,size,v,cam?,ch} (cam: vista movida o acercada, ver 05j-vista.js) (ch: ficha de Charta con su paso de solución, ver 05f-charta.js)
    'img:<clave>' -> una imagen (Blob). En la página queda solo la referencia 'img:<clave>';
                     'ch:' en img significa «la ficha de Charta de esta página» (se vuelve a generar a partir de ch)
    'board'       -> formato anterior: toda la pizarra en un único registro, con las imágenes en base64 dentro.
@@ -1816,7 +1830,7 @@ function bdRef(u,st,full,refs){
 function bdPage(p,st,full){
   const refs=new Set(),r=u=>bdRef(u,st,full,refs);
   const rec={strokes:p.strokes.map(s=>s&&s.type==='img'?{...s,src:r(s.src)}:s),bg:p.bg,...bgoF(p.bgo),
-    img:p.ch&&p.img&&p.img===chImg(p.ch)?'ch:':r(p.img||null),size:p.size||null,v:p.v||null,ch:p.ch||null};
+    img:p.ch&&p.img&&p.img===chImg(p.ch)?'ch:':r(p.img||null),size:p.size||null,v:p.v||null,...(camOk(p.cam)?{cam:{z:p.cam.z,x:p.cam.x,y:p.cam.y}}:{}),ch:p.ch||null};
   st.put(rec,'page:'+p.id);BD.refs.set(p.id,refs);
 }
 function bdIndex(ids){
@@ -1906,7 +1920,7 @@ async function loadBoard(){
       };
       const ch=chClean(r.ch);
       const strokes=r.strokes.map(s=>s&&s.type==='img'?{...s,src:u(s.src)}:s).filter(s=>s&&(s.type!=='img'||typeof s.src==='string'));
-      ps.push({id,strokes,bg:r.bg,...bgoF(r.bgo),img:r.img==='ch:'?(ch?chImg(ch):null):u(r.img),size:r.size,v:r.v,ch});
+      ps.push({id,strokes,bg:r.bg,...bgoF(r.bgo),img:r.img==='ch:'?(ch?chImg(ch):null):u(r.img),size:r.size,v:r.v,cam:r.cam,ch});
       BD.pg.add(id);BD.refs.set(id,refs);
     });
     BD.seen=bdStamp(o.idx);
@@ -1922,7 +1936,7 @@ async function loadBoard(){
   }
   if(d){
     // v: vista con la que se guardaron los trazos (las copias antiguas no la traen: sus trazos valen para p.size tal cual)
-    pages=d.pages.map(p=>({...(p.id?{id:p.id}:{}),strokes:p.strokes||[],bg:p.bg||'plain',...bgoF(p.bgo),img:p.img||null,size:p.size||null,v:viewOk(p.v)?{k:p.v.k,ox:p.v.ox,oy:p.v.oy}:null,ch:chClean(p.ch),undo:[],redo:[]}));
+    pages=d.pages.map(p=>({...(p.id?{id:p.id}:{}),strokes:p.strokes||[],bg:p.bg||'plain',...bgoF(p.bgo),img:p.img||null,size:p.size||null,v:viewOk(p.v)?{k:p.v.k,ox:p.v.ox,oy:p.v.oy}:null,cam:camClean(p.cam),ch:chClean(p.ch),undo:[],redo:[]}));
     cur=clamp(d.cur|0,0,pages.length-1);
   }
   BD.dirty.clear();BD.ready=true;
@@ -2873,6 +2887,182 @@ function formaIcon(f){
     return`<${it.closed?'polygon':'polyline'} points="${it.pts.map(q=>f2(q.x)+','+f2(q.y)).join(' ')}"${it.dash?' stroke-dasharray="2.2 2.2"':''}/>`;
   }).join('');
   return`<svg class="fi" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+}
+/* ============ Vista de la página: mover el lienzo y acercar o alejar ============
+   Cada página puede llevar p.cam = {z,x,y}:
+   - z: aumento respecto a «página entera» (1 = como siempre; de CAM_MIN a CAM_MAX).
+   - x,y: cuánto se ha movido el centro de la vista respecto al centro de la página, en coordenadas lógicas.
+   Sin cam la página se ve entera y centrada, igual que antes. La vista de la pantalla (p.v) sale de camView(p.size,p.cam)
+   y se aplica con remapPage (ver 05-pizarra.js): lo dibujado, el historial, la pauta y la ficha se mueven juntos y nada
+   cambia de sitio en la página. Como cam va en coordenadas de la página, al girar la pantalla o cambiar de modo se sigue
+   viendo la misma parte con el mismo aumento.
+   Se guarda en el registro de la página (05a-guardado.js); una versión antigua de Fori lo ignora y ve la página entera.
+   Las lecciones y los .fori no lo llevan (se abren siempre con la página entera).
+   Gestos:
+   - Mano (botón de la esquina de la pizarra): un dedo arrastra la pizarra; dos dedos, además, acercan o alejan.
+   - Con cualquier herramienta, dos dedos que se apoyan casi a la vez (menos de 0,2 s y sin haber movido el primero)
+     mueven y acercan, sin dibujar. Si se apoyan por separado, siguen siendo dos trazos (varios alumnos a la vez).
+     No se hace con la pizarra dividida en zonas ni con un lápiz apoyado.
+   - Ratón: rueda = mover (Mayús: en horizontal); Ctrl + rueda o pellizco del panel táctil = acercar o alejar;
+     botón central = arrastrar.
+   - Botones − y + (acercan desde el centro) y el porcentaje, que vuelve a la página entera.
+   En el modo capa (pintar encima de otras apps) no hay nada de esto. */
+const CAM_MIN=.2,CAM_MAX=5,CAM_STEP=1.25;
+function camOk(c){return !!c&&typeof c==='object'&&[c.z,c.x,c.y].every(n=>typeof n==='number'&&isFinite(n))&&c.z>0}
+function camClean(c){return camOk(c)?{z:clamp(c.z,CAM_MIN,CAM_MAX),x:c.x,y:c.y}:null}
+// Vista de la pantalla para una página de tamaño `size` con la cámara `cam` (sin cam: la página entera, como viewFor)
+function camView(size,cam){
+  const f=viewFor(size);if(!camOk(cam))return f;
+  const W=stage.clientWidth,H=stage.clientHeight,k=f.k*cam.z,cx=size.w/2+cam.x,cy=size.h/2+cam.y;
+  return{k,ox:W/2-k*cx,oy:H/2-k*cy};
+}
+// Al revés: la cámara que da la vista v (null si es la página entera)
+function camOf(size,v){
+  const f=viewFor(size),W=stage.clientWidth,H=stage.clientHeight;
+  const z=v.k/f.k,x=(W/2-v.ox)/v.k-size.w/2,y=(H/2-v.oy)/v.k-size.h/2;
+  return Math.abs(z-1)<1e-9&&Math.abs(x)<1e-6&&Math.abs(y)<1e-6?null:{z,x,y};
+}
+const camZ=p=>camOk(p.cam)?p.cam.z:1;
+function viewLimits(p){const fk=viewFor(p.size).k;return[fk*CAM_MIN,fk*CAM_MAX]}
+// Pone la vista nv en la página actual: pasa lo dibujado a la vista nueva y lo repinta
+function viewSet(nv){
+  const p=P();
+  if(!p.size||!viewOk(p.v))fitPage(p);
+  remapPage(p,viewOk(p.v)?p.v:viewId(),nv);
+  p.v=nv;p.cam=camOf(p.size,nv);
+  redraw();drawLive();placeSelbar();placeHandle();viewUI();persist(p);
+}
+// Acerca (f>1) o aleja (f<1) dejando quieto el punto c de la pizarra (por defecto, el centro)
+function viewZoom(f,c){
+  if(CAPA)return;
+  commitEditor();
+  const p=P();fitPage(p);
+  const v=p.v,[a,b]=viewLimits(p),k=clamp(v.k*f,a,b);
+  c=c||{x:stage.clientWidth/2,y:stage.clientHeight/2};
+  if(Math.abs(k-v.k)<1e-12)return;
+  viewSet({k,ox:c.x-(c.x-v.ox)*k/v.k,oy:c.y-(c.y-v.oy)*k/v.k});
+}
+function viewPan(dx,dy){
+  if(CAPA||(!dx&&!dy))return;
+  commitEditor();
+  const p=P();fitPage(p);
+  viewSet({k:p.v.k,ox:p.v.ox+dx,oy:p.v.oy+dy});
+}
+// Vuelve a la página entera
+function viewReset(){
+  commitEditor();
+  const p=P();if(!p.cam){viewUI();return}
+  p.cam=null;fitPage(p);persist(p);
+  redraw();drawLive();placeSelbar();placeHandle();viewUI();
+}
+
+/* --- Botones de la esquina: Mano, −, porcentaje (página entera) y + --- */
+let panPrev='pen'; // herramienta a la que vuelve al soltar la Mano
+function panToggle(){
+  commitEditor();
+  if(T.tool==='pan')T.tool=panPrev==='pan'?'pen':panPrev;else{panPrev=T.tool;T.tool='pan'}
+  refreshTools();closePop();
+}
+const viewCtl=h('div',{id:'viewCtl'},
+  h('button',{class:'vc-pan','data-tool':'pan','aria-label':'Mano: mover la pizarra',title:'Mano: arrastra para mover la pizarra; con dos dedos, acerca o aleja',onclick:panToggle},ico('hand')),
+  h('button',{class:'vc-out','aria-label':'Alejar',title:'Alejar',onclick:()=>viewZoom(1/CAM_STEP)},ico('minus')),
+  h('button',{class:'vc-z','aria-label':'Ver la página entera',title:'Ver la página entera'},'100%'),
+  h('button',{class:'vc-in','aria-label':'Acercar',title:'Acercar',onclick:()=>viewZoom(CAM_STEP)},ico('plus')));
+$('.vc-z',viewCtl).addEventListener('click',viewReset);
+stage.append(viewCtl);
+function viewUI(){
+  const p=P();if(!p)return;
+  const z=camZ(p),b=$('.vc-z',viewCtl);
+  b.textContent=Math.round(z*100)+'%';
+  viewCtl.classList.toggle('moved',!!p.cam);
+  $('.vc-out',viewCtl).disabled=z<=CAM_MIN+1e-6;$('.vc-in',viewCtl).disabled=z>=CAM_MAX-1e-6;
+}
+REG.pageUI.push(viewUI);
+
+/* --- Gestos sobre la pizarra --- */
+const GV={pts:new Map(),v0:null,c0:null,d0:0,raf:0,touch:new Map()};
+// GV.touch: dedos apoyados en la pizarra {t0, p0, p}, para reconocer dos dedos que llegan a la vez
+dr.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){const q=pt(e);GV.touch.set(e.pointerId,{t0:performance.now(),p0:q,p:q})}},true);
+dr.addEventListener('pointermove',e=>{const t=GV.touch.get(e.pointerId);if(t)t.p=pt(e)},true);
+for(const ev of ['pointerup','pointercancel'])dr.addEventListener(ev,e=>GV.touch.delete(e.pointerId),true);
+function gvMid(){
+  const ps=[...GV.pts.values()].slice(0,2);
+  return ps.length>1?{x:(ps[0].x+ps[1].x)/2,y:(ps[0].y+ps[1].y)/2,d:Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y)}:{x:ps[0].x,y:ps[0].y,d:0};
+}
+function gvBase(){ // cada vez que se apoya o se levanta un dedo, el gesto vuelve a contar desde aquí
+  if(!GV.pts.size)return;
+  fitPage(P());GV.v0={...P().v};GV.c0=gvMid();GV.d0=GV.c0.d;
+}
+function gvApply(){
+  if(GV.raf){cancelAnimationFrame(GV.raf);GV.raf=0}
+  if(!GV.pts.size||!GV.v0)return;
+  const m=gvMid(),v0=GV.v0,[a,b]=viewLimits(P());
+  const k=GV.pts.size>1&&GV.d0>20&&m.d>0?clamp(v0.k*m.d/GV.d0,a,b):v0.k;
+  const nv={k,ox:m.x-(GV.c0.x-v0.ox)*k/v0.k,oy:m.y-(GV.c0.y-v0.oy)*k/v0.k},v=P().v;
+  if(Math.abs(nv.k-v.k)>1e-12||Math.abs(nv.ox-v.ox)>.01||Math.abs(nv.oy-v.oy)>.01)viewSet(nv);
+}
+function gvAdd(id,q){GV.pts.set(id,q);gvBase();dr.style.cursor='grabbing'}
+// Lo llama el pointerdown de la pizarra (05-pizarra.js) antes que nada: true = este dedo es para mover la vista
+function viewDown(e){
+  if(CAPA)return false;
+  const mid=e.pointerType==='mouse'&&e.button===1;
+  if(e.pointerType==='mouse'&&e.button!==0&&!mid)return false;
+  if(T.tool==='pan'||mid||GV.pts.size){ // con la Mano, o un dedo más en un gesto que ya está en marcha
+    e.preventDefault();commitEditor();closePop();
+    try{dr.setPointerCapture(e.pointerId)}catch{}
+    gvAdd(e.pointerId,pt(e));return true;
+  }
+  // dos dedos casi a la vez con cualquier herramienta: el primero deja de dibujar y los dos mueven la vista
+  if(e.pointerType!=='touch'||pensDown||ZN.n>=2||active.size!==1)return false;
+  const [id,s]=[...active][0],t=GV.touch.get(id);
+  if(!t||id===e.pointerId||!s||s.pen||s.lasso||s.sel!==undefined||s.grpDrag||s.zone)return false;
+  if(performance.now()-t.t0>200||Math.hypot(t.p.x-t.p0.x,t.p.y-t.p0.y)>16)return false;
+  e.preventDefault();
+  if(s.lp)clearTimeout(s.lp);
+  active.delete(id);redraw();drawLive(); // lo poco que hubiera pintado el primer dedo desaparece
+  try{dr.setPointerCapture(e.pointerId)}catch{}
+  GV.pts.set(id,t.p);gvAdd(e.pointerId,pt(e));
+  return true;
+}
+dr.addEventListener('pointermove',e=>{
+  if(!GV.pts.has(e.pointerId))return;
+  GV.pts.set(e.pointerId,pt(e));
+  if(!GV.raf)GV.raf=requestAnimationFrame(()=>{GV.raf=0;gvApply()});
+});
+function gvEnd(e){
+  if(!GV.pts.has(e.pointerId))return;
+  GV.pts.set(e.pointerId,pt(e));gvApply();
+  GV.pts.delete(e.pointerId);
+  if(GV.pts.size)gvBase();
+  else{GV.v0=null;refreshTools()}
+}
+dr.addEventListener('pointerup',gvEnd);
+dr.addEventListener('pointercancel',gvEnd);
+dr.addEventListener('wheel',e=>{
+  if(CAPA)return;
+  e.preventDefault();
+  const m=e.deltaMode===1?40:e.deltaMode===2?stage.clientHeight:1;
+  if(e.ctrlKey||e.metaKey){viewZoom(Math.exp(-e.deltaY*m*.0025),pt(e));return} // Ctrl+rueda, y el pellizco del panel táctil
+  let dx=e.deltaX*m,dy=e.deltaY*m;
+  if(e.shiftKey&&!dx){dx=dy;dy=0}
+  viewPan(-dx,-dy);
+},{passive:false});
+
+/* --- Lo que ocupa una página: la página y, si algo se sale bastante de ella (se escribió tras mover la vista),
+   también eso. Lo usa renderPage (imagen, PDF y miniaturas) para que no se pierda lo escrito fuera. --- */
+function pageBox(p,v,L){
+  const B={x:0,y:0,w:L.w,h:L.h};
+  let x0=0,y0=0,x1=L.w,y1=L.h;
+  for(const s of p.strokes){
+    if(!s||s.tool==='eraser')continue;
+    let b;try{b=bbox(s)}catch{continue}
+    if(![b.x,b.y,b.w,b.h].every(isFinite))continue;
+    x0=Math.min(x0,(b.x-v.ox)/v.k);y0=Math.min(y0,(b.y-v.oy)/v.k);
+    x1=Math.max(x1,(b.x+b.w-v.ox)/v.k);y1=Math.max(y1,(b.y+b.h-v.oy)/v.k);
+  }
+  const M=24; // lo que se sale menos que esto (el grosor de un trazo junto al borde…) no cambia nada
+  if(-x0>M||-y0>M||x1-L.w>M||y1-L.h>M){B.x=x0-12;B.y=y0-12;B.w=x1-x0+24;B.h=y1-y0+24}
+  return B;
 }
 /* ============ Ventanas flotantes ============ */
 const floaters=$('#floaters'),wins=new Map();let zTop=10;
@@ -4386,7 +4576,7 @@ function openPop(owner,anchor,cols,nodes,place){
 }
 // remember=true: el color se añade a los recientes de la barra lateral
 function setColor(c,remember){
-  T.color=c;if(T.tool==='eraser'||(T.tool==='select'&&!sel))T.tool='pen';
+  T.color=c;if(T.tool==='eraser'||T.tool==='pan'||(T.tool==='select'&&!sel))T.tool='pen';
   if(remember&&!S.recent.includes(c)){S.recent=[c,...S.recent].slice(0,6);save();renderRecent()}
   if(sel&&sel.color!==undefined&&sel.color!==c){const b={...sel,color:c};record({t:'rep',a:sel,b});P().strokes[P().strokes.indexOf(sel)]=b;setSel(b);changed()}
   refreshTools();
@@ -4401,7 +4591,7 @@ function refreshTools(){
   $$('.sz').forEach(b=>b.classList.toggle('on',Number(b.dataset.s)===T.size));
   const cc=$('.curc');if(cc)cc.style.setProperty('--c',cssColor(T.color));
   const sc=$('.szc i');if(sc)sc.style.width=sc.style.height=sizeDot(T.size)+'px';
-  dr.style.cursor=T.tool==='text'?'text':T.tool==='select'?'move':'crosshair';
+  dr.style.cursor=T.tool==='text'?'text':T.tool==='select'?'move':T.tool==='pan'?'grab':'crosshair';
   if(T.tool!=='select')setSel(null);
 }
 function setSize(s){T.size=s;refreshTools();if(editor){editor.fs=fsOf(s);editor.ta.style.fontSize=editor.fs+'px';sizeEditor()}}
@@ -5339,7 +5529,7 @@ renderZoneBars();
 if(document.fonts&&document.fonts.load)document.fonts.load("600 48px Fredoka").then(()=>redraw()).catch(()=>{});
 if(!CAPA)loadBoard().then(chEntrada); // en la capa la pizarra es una hoja vacía en memoria: no se lee ni se guarda
 window.__foriOK=true; // arranque correcto
-window.__fori={BD,REG,T,get pages(){return pages},get cur(){return cur}}; // para las pruebas (tools/test.js)
+window.__fori={BD,REG,T,get pages(){return pages},get cur(){return cur},vista:{pageBox,camView,viewZoom,viewReset}}; // para las pruebas (tools/test.js)
 if(location.protocol.startsWith('http')&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* ============ Modo transparente (solo en Fori Escritorio) ============ */
 // Fori Escritorio (carpeta desktop/) abre dos ventanas sin marco y siempre visibles: una transparente a pantalla

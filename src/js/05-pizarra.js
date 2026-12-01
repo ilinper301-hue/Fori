@@ -357,6 +357,7 @@ function commitEditor(){
 /* --- Entrada táctil / lápiz / ratón sobre el lienzo --- */
 let pensDown=0;
 dr.addEventListener('pointerdown',e=>{
+  if(viewDown(e))return; // Mano, botón central o dos dedos a la vez: mover o acercar la vista (05j-vista.js)
   if(e.pointerType==='mouse'&&e.button!==0)return;
   if(e.pointerType==='touch'&&pensDown)return; // rechazo de palma: con un lápiz apoyado se ignora el dedo
   closePop();
@@ -490,17 +491,17 @@ function remapPage(p,ov,nv){
 function fitPage(p){
   const W=stage.clientWidth,H=stage.clientHeight;if(!W||!H)return;
   if(!p.size||!(p.size.w>0)||!(p.size.h>0)){p.size={w:W,h:H};p.v=viewId()}
-  const ov=viewOk(p.v)?p.v:viewId(),nv=viewFor(p.size);
+  const ov=viewOk(p.v)?p.v:viewId(),nv=camView(p.size,p.cam); // con la vista movida o acercada (p.cam), esa; si no, la página entera
   if(Math.abs(nv.k-ov.k)>1e-9||Math.abs(nv.ox-ov.ox)>1e-6||Math.abs(nv.oy-ov.oy)>1e-6){remapPage(p,ov,nv);persist(p)}
   p.v=nv;
   // una página sin nada dibujado toma el tamaño de la pizarra en la que está (no se mueve nada); salvo con una plantilla, que se encaja en el tamaño que tenía al elegirla
-  if(!p.strokes.length&&!(editor&&p===P())&&fondoOf(p.bg).group!=='plantilla'){p.size={w:W,h:H};p.v=viewId()}
+  if(!p.strokes.length&&!(editor&&p===P())&&fondoOf(p.bg).group!=='plantilla'){p.size={w:W,h:H};p.v=camView(p.size,p.cam)}
 }
 function showPage(){fitPage(P());setSel(null);active.clear();drawBg();redraw();drawLive();updatePageUI()}
 function gotoPage(i){commitEditor();cur=clamp(i,0,pages.length-1);showPage();persist(null)}
 function addPage(copy){
   commitEditor();
-  const p=copy?{...newPage(P().bg,P().bgo),strokes:structuredClone(P().strokes),img:P().img,size:P().size?{...P().size}:null,v:P().v?{...P().v}:null,ch:P().ch?{...P().ch}:null}:newPage(P().bg,P().bgo);
+  const p=copy?{...newPage(P().bg,P().bgo),strokes:structuredClone(P().strokes),img:P().img,size:P().size?{...P().size}:null,v:P().v?{...P().v}:null,cam:P().cam?{...P().cam}:null,ch:P().ch?{...P().ch}:null}:newPage(P().bg,P().bgo);
   pages.splice(cur+1,0,p);gotoPage(cur+1);
 }
 function deletePage(){deletePageAt(cur)}
@@ -539,7 +540,9 @@ const loadImg=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerr
 async function renderPage(p,scale=2){
   const w=stage.clientWidth,hh=stage.clientHeight,dark=document.documentElement.dataset.theme==='dark';
   const fija=p.strokes.length||fondoOf(p.bg).group==='plantilla'; // con plantilla, la página conserva su tamaño aunque esté vacía
-  const L=p.size&&fija?p.size:{w,h:hh},cv=viewOk(p.v)&&fija?p.v:viewId(),tv=viewFor(L);
+  const L=p.size&&fija?p.size:{w,h:hh},cv=viewOk(p.v)&&fija?p.v:viewId();
+  // la página entera; si se escribió fuera de ella (moviendo la vista, 05j-vista.js), también eso
+  const B=fija?pageBox(p,cv,L):{x:0,y:0,w:L.w,h:L.h},tv=viewFor(B);tv.ox-=tv.k*B.x;tv.oy-=tv.k*B.y;
   const r=tv.k/cv.k,dx=tv.ox-cv.ox*r,dy=tv.oy-cv.oy*r; // de las coordenadas de la página a las de esta pizarra
   const c=document.createElement('canvas');c.width=w*scale;c.height=hh*scale;
   const x=c.getContext('2d');x.scale(scale,scale);
