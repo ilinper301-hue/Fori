@@ -2978,9 +2978,7 @@ async function tbdEntrada(){
    Las lecciones y los .fori no lo llevan (se abren siempre con la página entera).
    Gestos:
    - Mano (botón de la esquina de la pizarra): un dedo arrastra la pizarra; dos dedos, además, acercan o alejan.
-   - Con cualquier herramienta, dos dedos que se apoyan casi a la vez (menos de 0,2 s y sin haber movido el primero)
-     mueven y acercan, sin dibujar. Si se apoyan por separado, siguen siendo dos trazos (varios alumnos a la vez).
-     No se hace con la pizarra dividida en zonas ni con un lápiz apoyado.
+   - Sin la Mano, los dedos no mueven la vista (así el borrado con tres dedos o con el puño sigue funcionando).
    - Ratón: rueda = mover (Mayús: en horizontal); Ctrl + rueda o pellizco del panel táctil = acercar o alejar;
      botón central = arrastrar.
    - Botones − y + (acercan desde el centro) y el porcentaje, que vuelve a la página entera.
@@ -3058,11 +3056,7 @@ function viewUI(){
 REG.pageUI.push(viewUI);
 
 /* --- Gestos sobre la pizarra --- */
-const GV={pts:new Map(),v0:null,c0:null,d0:0,raf:0,touch:new Map()};
-// GV.touch: dedos apoyados en la pizarra {t0, p0, p}, para reconocer dos dedos que llegan a la vez
-dr.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){const q=pt(e);GV.touch.set(e.pointerId,{t0:performance.now(),p0:q,p:q})}},true);
-dr.addEventListener('pointermove',e=>{const t=GV.touch.get(e.pointerId);if(t)t.p=pt(e)},true);
-for(const ev of ['pointerup','pointercancel'])dr.addEventListener(ev,e=>GV.touch.delete(e.pointerId),true);
+const GV={pts:new Map(),v0:null,c0:null,d0:0,raf:0};
 function gvMid(){
   const ps=[...GV.pts.values()].slice(0,2);
   return ps.length>1?{x:(ps[0].x+ps[1].x)/2,y:(ps[0].y+ps[1].y)/2,d:Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y)}:{x:ps[0].x,y:ps[0].y,d:0};
@@ -3090,17 +3084,7 @@ function viewDown(e){
     try{dr.setPointerCapture(e.pointerId)}catch{}
     gvAdd(e.pointerId,pt(e));return true;
   }
-  // dos dedos casi a la vez con cualquier herramienta: el primero deja de dibujar y los dos mueven la vista
-  if(e.pointerType!=='touch'||pensDown||ZN.n>=2||active.size!==1)return false;
-  const [id,s]=[...active][0],t=GV.touch.get(id);
-  if(!t||id===e.pointerId||!s||s.pen||s.lasso||s.sel!==undefined||s.grpDrag||s.zone)return false;
-  if(performance.now()-t.t0>200||Math.hypot(t.p.x-t.p0.x,t.p.y-t.p0.y)>16)return false;
-  e.preventDefault();
-  if(s.lp)clearTimeout(s.lp);
-  active.delete(id);redraw();drawLive(); // lo poco que hubiera pintado el primer dedo desaparece
-  try{dr.setPointerCapture(e.pointerId)}catch{}
-  GV.pts.set(id,t.p);gvAdd(e.pointerId,pt(e));
-  return true;
+  return false; // sin la Mano, los dedos dibujan y borran como siempre (también el borrado con tres dedos o con el puño)
 }
 dr.addEventListener('pointermove',e=>{
   if(!GV.pts.has(e.pointerId))return;
