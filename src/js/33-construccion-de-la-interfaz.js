@@ -27,7 +27,7 @@ function openPop(owner,anchor,cols,nodes,place){
 }
 // remember=true: el color se añade a los recientes de la barra lateral
 function setColor(c,remember){
-  T.color=c;if(T.tool==='eraser'||(T.tool==='select'&&!sel))T.tool='pen';
+  T.color=c;if(T.tool==='eraser'||T.tool==='pan'||(T.tool==='select'&&!sel))T.tool='pen';
   if(remember&&!S.recent.includes(c)){S.recent=[c,...S.recent].slice(0,6);save();renderRecent()}
   if(sel&&sel.color!==undefined&&sel.color!==c){const b={...sel,color:c};record({t:'rep',a:sel,b});P().strokes[P().strokes.indexOf(sel)]=b;setSel(b);changed()}
   refreshTools();
@@ -42,7 +42,7 @@ function refreshTools(){
   $$('.sz').forEach(b=>b.classList.toggle('on',Number(b.dataset.s)===T.size));
   const cc=$('.curc');if(cc)cc.style.setProperty('--c',cssColor(T.color));
   const sc=$('.szc i');if(sc)sc.style.width=sc.style.height=sizeDot(T.size)+'px';
-  dr.style.cursor=T.tool==='text'?'text':T.tool==='select'?'move':'crosshair';
+  dr.style.cursor=T.tool==='text'?'text':T.tool==='select'?'move':T.tool==='pan'?'grab':'crosshair';
   if(T.tool!=='select')setSel(null);
 }
 function setSize(s){T.size=s;refreshTools();if(editor){editor.fs=fsOf(s);editor.ta.style.fontSize=editor.fs+'px';sizeEditor()}}

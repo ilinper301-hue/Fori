@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Prueba rápida de Fori: arranca la app, dibuja, abre todas las herramientas y comprueba que no hay errores.
-   Uso: node tools/test.js (FORI_SOLO=fondos, FORI_SOLO=formas, FORI_SOLO=copia, FORI_SOLO=android, FORI_SOLO=capa o FORI_SOLO=paginas para correr solo esas pruebas)   (necesita Playwright; primero genera index.html con python3 tools/build.py) */
+   Uso: node tools/test.js (FORI_SOLO=fondos, FORI_SOLO=formas, FORI_SOLO=copia, FORI_SOLO=android, FORI_SOLO=capa, FORI_SOLO=paginas o FORI_SOLO=vista para correr solo esas pruebas)   (necesita Playwright; primero genera index.html con python3 tools/build.py) */
 const http=require('http'),fs=require('fs'),path=require('path');
 const {chromium}=require('playwright');
 const ROOT=path.resolve(__dirname,'..');
@@ -1217,6 +1217,116 @@ async function paginas(b,url){
   await c2.close();
   ok(!errs.length,'sin errores en las pruebas de grosor y páginas'+(errs.length?': '+errs.join(' | '):''));
 }
+/* Mover la pizarra y acercar o alejar (05j-vista.js) */
+async function vista(b,url){
+  console.log('\nMover la vista y zoom');
+  const ctx=await b.newContext({viewport:{width:1920,height:1080}});
+  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+  await p.goto(url);await p.waitForTimeout(800);
+  const drag=async(x0,y0,x1,y1,steps=10)=>{await p.mouse.move(x0,y0);await p.mouse.down();await p.mouse.move(x1,y1,{steps});await p.mouse.up()};
+  const st=()=>p.evaluate(()=>{const g=__fori.pages[__fori.cur];return{v:g.v,cam:g.cam||null,size:g.size,n:g.strokes.length,strokes:g.strokes,undo:g.undo.length,lbl:document.querySelector('#viewCtl .vc-z').textContent,tool:__fori.T.tool}});
+  const lg=(q,v)=>({x:(q.x-v.ox)/v.k,y:(q.y-v.oy)/v.k});
+  const near=(a,b,t=.05)=>Math.abs(a.x-b.x)<=t&&Math.abs(a.y-b.y)<=t;
+  const sb=await p.locator('#stage').boundingBox();
+  ok(await p.isVisible('#viewCtl')&&await p.locator('#viewCtl button').count()===4,'abajo a la izquierda de la pizarra: Mano, −, porcentaje y +');
+  ok((await st()).lbl==='100%','al empezar se ve la página entera (100%)');
+  // 1. Mano: arrastrar sube lo escrito y no lo cambia de sitio en la página
+  await drag(700,400,1100,500);
+  let a=await st();const L1=a.strokes[0].pts.map(q=>lg(q,a.v)),y0=a.strokes[0].pts[0].y;
+  await p.click('#viewCtl .vc-pan');ok((await st()).tool==='pan'&&await p.evaluate(()=>document.querySelector('#viewCtl .vc-pan').classList.contains('on')),'la Mano queda marcada');
+  await drag(900,800,900,500);
+  a=await st();
+  ok(a.n===1,'con la Mano no se dibuja');
+  ok(Math.abs(a.strokes[0].pts[0].y-(y0-300))<.5,'arrastrar 300 px sube lo escrito 300 px');
+  ok(a.strokes[0].pts.every((q,i)=>near(lg(q,a.v),L1[i])),'en la página, el trazo sigue en el mismo sitio');
+  ok(a.cam&&Math.abs(a.cam.y-300)<.5&&Math.abs(a.cam.z-1)<1e-9,'la vista guarda cuánto se ha movido');
+  // 2. Volver a otra herramienta y escribir en el sitio nuevo (fuera de la página)
+  await p.click('#viewCtl .vc-pan');ok((await st()).tool==='pen','pulsar otra vez la Mano vuelve al lápiz');
+  await drag(700,sb.y+sb.height-80,1100,sb.y+sb.height-60);
+  a=await st();const n2=a.strokes[1].pts.map(q=>lg(q,a.v));
+  ok(a.n===2&&Math.min(...n2.map(q=>q.y))>a.size.h,'se escribe debajo de donde acababa la página');
+  ok(await p.evaluate(()=>{const g=__fori.pages[__fori.cur],B=__fori.vista.pageBox(g,g.v,g.size);return B.y<=0&&B.y+B.h>g.size.h&&B.x<=0&&B.x+B.w>=g.size.w}),'la imagen, el PDF y las miniaturas incluyen lo escrito fuera de la página');
+  // 3. Acercar y alejar con los botones
+  await p.click('#viewCtl .vc-in');a=await st();
+  ok(a.lbl==='125%'&&Math.abs(a.cam.z-1.25)<1e-9,'+ acerca (125%)');
+  ok(a.strokes[0].pts.every((q,i)=>near(lg(q,a.v),L1[i]))&&near(lg(a.strokes[1].pts[0],a.v),n2[0]),'al acercar, lo escrito no cambia de sitio en la página');
+  ok(Math.abs(a.strokes[0].size-6*1.25)<.01,'al acercar, el trazo se ve más grueso');
+  for(let i=0;i<12;i++)await p.click('#viewCtl .vc-in',{force:true});
+  a=await st();ok(a.lbl==='500%'&&await p.isDisabled('#viewCtl .vc-in'),'el aumento llega hasta 500% y + se apaga');
+  for(let i=0;i<20;i++)await p.click('#viewCtl .vc-out',{force:true});
+  a=await st();ok(a.lbl==='20%'&&await p.isDisabled('#viewCtl .vc-out'),'se aleja hasta 20% y − se apaga');
+  ok(a.strokes[0].pts.every((q,i)=>near(lg(q,a.v),L1[i],.1)),'tras muchas idas y vueltas el trazo sigue en su sitio');
+  await p.click('#viewCtl .vc-z');a=await st();
+  ok(a.lbl==='100%'&&!a.cam,'el porcentaje vuelve a la página entera');
+  ok(await p.evaluate(()=>{const g=__fori.pages[__fori.cur],f=__fori.vista.camView(g.size,null);return Math.abs(f.k-g.v.k)<1e-9&&Math.abs(f.ox-g.v.ox)<1e-6&&Math.abs(f.oy-g.v.oy)<1e-6}),'con la página entera la vista es la de siempre');
+  ok(Math.abs(a.strokes[0].pts[0].y-y0)<.05,'lo escrito vuelve a su sitio de la pantalla');
+  // 4. Rueda del ratón: mueve; Ctrl+rueda: acerca dejando quieto lo que está bajo el puntero
+  await p.mouse.move(900,500);await p.mouse.wheel(0,200);await p.waitForTimeout(150);
+  a=await st();ok(Math.abs(a.strokes[0].pts[0].y-(y0-200))<.5,'la rueda mueve la pizarra');
+  const v0=a.v,q0=lg({x:900-sb.x,y:500-sb.y},v0);
+  await p.keyboard.down('Control');await p.mouse.wheel(0,-200);await p.keyboard.up('Control');await p.waitForTimeout(150);
+  a=await st();
+  ok(a.cam.z>1.3&&near(lg({x:900-sb.x,y:500-sb.y},a.v),q0,.01),`Ctrl+rueda acerca (${Math.round(a.cam.z*100)}%) hacia el puntero`);
+  // 5. Deshacer y rehacer con la vista cambiada
+  await drag(800,300,1000,320);a=await st();const n3=a.strokes[2].pts.map(q=>lg(q,a.v));
+  await p.click('#viewCtl .vc-out');await p.click('#btnUndo');a=await st();ok(a.n===2,'deshacer después de alejar quita el trazo');
+  await p.click('#viewCtl .vc-out');await p.click('#btnRedo');a=await st();
+  ok(a.n===3&&a.strokes[2].pts.every((q,i)=>near(lg(q,a.v),n3[i])),'rehacer lo devuelve a su sitio de la página');
+  // 6. Se guarda y se conserva al recargar y al cambiar el tamaño de la pantalla
+  await p.waitForTimeout(900);
+  const rec=(await readBoard(p)).pages[0];
+  ok(rec.cam&&Math.abs(rec.cam.z-a.cam.z)<1e-9&&Math.abs(rec.cam.y-a.cam.y)<1e-6,'la vista se guarda con la página');
+  const scr=a.strokes[0].pts[0];
+  await p.reload();await p.waitForTimeout(900);
+  a=await st();ok(a.cam&&a.lbl===Math.round(rec.cam.z*100)+'%'&&near(a.strokes[0].pts[0],scr,.05),'al recargar se ve lo mismo y en el mismo sitio');
+  await p.setViewportSize({width:1280,height:720});await p.waitForTimeout(400);
+  a=await st();ok(a.cam&&Math.abs(a.cam.z-rec.cam.z)<1e-9&&Math.abs(a.cam.x-rec.cam.x)<1e-6&&Math.abs(a.cam.y-rec.cam.y)<1e-6&&a.strokes[0].pts.every((q,i)=>near(lg(q,a.v),L1[i])),'en una pantalla más pequeña se ve la misma parte con el mismo aumento');
+  await p.setViewportSize({width:1920,height:1080});await p.waitForTimeout(400);
+  // 7. Cada página tiene su vista; página nueva empieza entera
+  await p.click('#pageLbl');await p.click('#pop >> text=Página nueva');a=await st();
+  ok(a.lbl==='100%'&&!a.cam,'una página nueva se ve entera');
+  await p.click('#pageLbl');await p.click('#pop >> text=Ver todas las páginas');await p.waitForTimeout(600);
+  ok(await p.locator('#pagesView .pv-t').count()===2,'la vista de páginas funciona con una página movida');
+  await p.keyboard.press('Escape');
+  await p.click('[aria-label="Página anterior"]');
+  await p.waitForTimeout(200);a=await st();ok(!!a.cam,'al volver a la primera página conserva su vista');
+  // 8. Elegir un color con la Mano vuelve al lápiz
+  await p.click('#viewCtl .vc-pan');await p.click('#recent .sw >> nth=1');ok((await st()).tool==='pen','elegir un color con la Mano pasa al lápiz');
+  ok(!errs.length,'sin errores al mover y acercar'+(errs.length?': '+errs.join(' | '):''));
+  await ctx.close();
+  // 9. Con los dedos
+  const tc=await b.newContext({viewport:{width:1280,height:800},hasTouch:true});
+  const t=await tc.newPage();const e2=[];t.on('pageerror',e=>e2.push(e.message));
+  await t.goto(url);await t.waitForTimeout(800);
+  const cdp=await tc.newCDPSession(t),touch=(type,pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([id,x,y])=>({id,x,y,radiusX:4,radiusY:4}))});
+  const ts=()=>t.evaluate(()=>{const g=__fori.pages[__fori.cur];return{n:g.strokes.length,z:g.cam?g.cam.z:1,cam:g.cam||null}});
+  await touch('touchStart',[[1,500,400]]);await touch('touchStart',[[1,500,400],[2,700,400]]);
+  for(let i=1;i<=6;i++){await touch('touchMove',[[1,500-i*17,400],[2,700+i*17,400]]);await t.waitForTimeout(20)}
+  await touch('touchEnd',[[2,802,400]]);await touch('touchEnd',[]);await t.waitForTimeout(150);
+  let r=await ts();ok(r.n===0&&Math.abs(r.z-2.02)<.05,`dos dedos a la vez con el lápiz acercan (${Math.round(r.z*100)}%) sin dibujar`);
+  await t.click('#viewCtl .vc-z');
+  await touch('touchStart',[[1,400,300]]);await t.waitForTimeout(60);await touch('touchMove',[[1,500,300]]);await touch('touchMove',[[1,600,300]]);
+  await touch('touchStart',[[1,600,300],[2,900,500]]);await touch('touchMove',[[1,650,300],[2,1000,500]]);
+  await touch('touchEnd',[[1,650,300]]);await touch('touchEnd',[]);await t.waitForTimeout(150);
+  r=await ts();ok(r.n===2&&!r.cam,'dos dedos que llegan por separado siguen dibujando (dos trazos)');
+  await t.tap('#viewCtl .vc-pan');
+  await touch('touchStart',[[1,600,500]]);for(let i=1;i<=5;i++){await touch('touchMove',[[1,600,500-i*40]]);await t.waitForTimeout(20)}await touch('touchEnd',[]);await t.waitForTimeout(150);
+  r=await ts();ok(r.n===2&&r.cam&&Math.abs(r.cam.y-200)<1,'con la Mano, un dedo mueve la pizarra');
+  ok(!e2.length,'sin errores con los dedos'+(e2.length?': '+e2.join(' | '):''));
+  await tc.close();
+  // 10. En el modo capa y en el modo Libre no salen los botones; en el móvil caben dentro de la pizarra
+  const c3=await b.newContext({viewport:{width:1280,height:800}});const q=await c3.newPage();
+  await q.goto(url+'?capa=1');await q.waitForTimeout(700);ok(await q.isHidden('#viewCtl'),'en el modo capa no hay botones de vista');
+  await q.goto(url);await q.waitForTimeout(700);
+  await q.evaluate(()=>{const s=JSON.parse(localStorage.getItem('fori-v1')||'{}');s.view='clean';localStorage.setItem('fori-v1',JSON.stringify(s))});
+  await q.reload();await q.waitForTimeout(700);ok(await q.isHidden('#viewCtl'),'en el modo Libre tampoco');
+  await c3.close();
+  const c4=await b.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const m=await c4.newPage();
+  await m.goto(url);await m.waitForTimeout(800);
+  const vb=await m.locator('#viewCtl').boundingBox(),mb=await m.locator('#stage').boundingBox();
+  ok(vb&&vb.x>=mb.x&&vb.y>=mb.y&&vb.x+vb.width<=mb.x+mb.width&&vb.y+vb.height<=mb.y+mb.height&&vb.width<mb.width*.7,`390×844: los botones caben dentro de la pizarra (${Math.round(vb.width)}×${Math.round(vb.height)})`);
+  await c4.close();
+}
 server.listen(0,async()=>{
   const url=`http://localhost:${server.address().port}/`;
   // FORI_CHROME=1 usa el Chrome instalado en el equipo en vez del navegador de Playwright
@@ -1226,6 +1336,7 @@ server.listen(0,async()=>{
     if(process.env.FORI_SOLO==='capa'){await capa(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
     if(process.env.FORI_SOLO==='android'){await android(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
     if(process.env.FORI_SOLO==='copia'){await copia(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
+    if(process.env.FORI_SOLO==='vista'){await vista(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
     if(process.env.FORI_SOLO==='paginas'){await paginas(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
     if(process.env.FORI_SOLO==='formas'){await formas(b,url);await b.close();server.close();console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0)}
     const p=await b.newPage({viewport:{width:1920,height:1080}});
@@ -1273,6 +1384,7 @@ server.listen(0,async()=>{
     await plantillas(b,url);
     await formas(b,url);
     await paginas(b,url);
+    await vista(b,url);
   }catch(e){fails.push(String(e));console.log(e)}
   await b.close();server.close();
   console.log(fails.length?`\n${fails.length} fallo(s)`:'\nTodo correcto');process.exit(fails.length?1:0);

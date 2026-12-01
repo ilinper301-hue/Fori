@@ -1,0 +1,11 @@
+/* mover la pizarra y acercar o alejar (05j-vista.js): botones abajo a la izquierda de la pizarra */
+#viewCtl{position:absolute;left:12px;bottom:12px;z-index:4;display:flex;align-items:center;gap:4px;padding:5px;background:var(--panel);border:2px solid var(--line);border-radius:18px;box-shadow:0 4px 16px rgba(0,0,0,.18);opacity:.78;zoom:var(--ui);touch-action:none}
+#viewCtl:hover,#viewCtl.moved,#viewCtl:has(.on){opacity:1}
+#viewCtl button{width:46px;height:46px;border-radius:13px;border:3px solid transparent;background:var(--chrome);color:var(--ink);font-size:22px;display:grid;place-items:center;padding:0;flex:none}
+#viewCtl button.on{border-color:var(--accent);background:rgba(39,193,176,.16);color:var(--teal)}
+#viewCtl button:disabled{opacity:.35}
+#viewCtl .vc-z{width:auto;min-width:64px;padding:0 8px;font:700 16px var(--font);font-variant-numeric:tabular-nums}
+#viewCtl.moved .vc-z{background:var(--accent);color:#fff}
+body[data-lay=p] #viewCtl button,body[data-lay=c] #viewCtl button{width:40px;height:40px;font-size:20px}
+body[data-lay=p] #viewCtl .vc-z,body[data-lay=c] #viewCtl .vc-z{min-width:56px;font-size:14px}
+body.v-clean #viewCtl,html.capa #viewCtl{display:none}
